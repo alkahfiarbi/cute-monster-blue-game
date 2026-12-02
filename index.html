@@ -284,13 +284,110 @@ function startGame() {
     clouds.push({ g: cg, speed: 0.3 + Math.random() * 0.4 });
   }
 
-  // ---------- Monster (sprite from the blue monster image) ----------
-  var monster = new THREE.Sprite(new THREE.SpriteMaterial({
-    map: new THREE.TextureLoader().load('monster.png'), transparent: true
-  }));
-  monster.scale.set(2.6, 2.8, 1);
-  monster.position.set(0, 2.1, 6);
+  // ---------- Monster (3D character built from Three.js primitives) ----------
+  // Blue round body, purple horns, big blue eyes — like the user's character.
+  // Faces +Z locally; the group rotates to face the movement direction.
+  var MONSTER_GROUND = 0.7; // island top
+  var monster = new THREE.Group();
+  monster.position.set(0, MONSTER_GROUND, 6);
   scene.add(monster);
+
+  var bodyGroup = new THREE.Group(); // bobs + leans while walking, breathes while idle
+  bodyGroup.position.y = 1.55;
+  monster.add(bodyGroup);
+
+  var blueMat = new THREE.MeshLambertMaterial({ color: 0x4fb3e8 });
+  var lightBlueMat = new THREE.MeshLambertMaterial({ color: 0x8fd4f7 });
+  var purpleMat = new THREE.MeshLambertMaterial({ color: 0x8b5cf6 });
+  var whiteMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+  var darkBlueMat = new THREE.MeshLambertMaterial({ color: 0x155a9e });
+  var pinkMat = new THREE.MeshLambertMaterial({ color: 0xff9ebb });
+  var darkMat = new THREE.MeshLambertMaterial({ color: 0x223344 });
+
+  // Round body, slightly squashed
+  var body = new THREE.Mesh(new THREE.SphereGeometry(1.05, 24, 18), blueMat);
+  body.scale.set(1, 0.96, 0.92);
+  bodyGroup.add(body);
+
+  // Lighter belly patch
+  var belly = new THREE.Mesh(new THREE.SphereGeometry(0.55, 16, 12), lightBlueMat);
+  belly.scale.set(1, 1.1, 0.5);
+  belly.position.set(0, -0.5, 0.68);
+  bodyGroup.add(belly);
+
+  // Purple horns, tilted outward
+  function addHorn(x, tiltZ) {
+    var horn = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.75, 10), purpleMat);
+    horn.position.set(x, 1.05, 0);
+    horn.rotation.z = tiltZ;
+    bodyGroup.add(horn);
+  }
+  addHorn(-0.55, 0.35);
+  addHorn(0.55, -0.35);
+
+  // Big eyes: white + blue pupils + glints
+  function addEye(x) {
+    var eye = new THREE.Mesh(new THREE.SphereGeometry(0.34, 16, 12), whiteMat);
+    eye.position.set(x, 0.35, 0.82);
+    bodyGroup.add(eye);
+    var pupil = new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 10), darkBlueMat);
+    pupil.position.set(x, 0.35, 1.14);
+    bodyGroup.add(pupil);
+    var glint = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), whiteMat);
+    glint.position.set(x + 0.06, 0.43, 1.29);
+    bodyGroup.add(glint);
+  }
+  addEye(-0.4);
+  addEye(0.4);
+
+  // Pink cheeks
+  [-0.72, 0.72].forEach(function (x) {
+    var cheek = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8), pinkMat);
+    cheek.scale.set(1, 0.8, 0.5);
+    cheek.position.set(x, 0, 0.88);
+    bodyGroup.add(cheek);
+  });
+
+  // Smile (torus arc flipped to the bottom half)
+  var smile = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.05, 8, 16, Math.PI), darkMat);
+  smile.position.set(0, 0.25, 0.93);
+  smile.rotation.z = Math.PI;
+  bodyGroup.add(smile);
+
+  // Arms (pivot at shoulder, swing opposite to the legs)
+  function addArm(x, side) {
+    var pivot = new THREE.Group();
+    pivot.position.set(x, 0.35, 0);
+    var arm = new THREE.Mesh(new THREE.SphereGeometry(0.26, 12, 10), blueMat);
+    arm.scale.set(0.75, 1.25, 0.75);
+    arm.position.set(0, -0.4, 0);
+    pivot.add(arm);
+    pivot.rotation.z = side * 0.15;
+    bodyGroup.add(pivot);
+    return pivot;
+  }
+  var armL = addArm(-0.95, -1);
+  var armR = addArm(0.95, 1);
+
+  // Legs (pivot at hip, swing alternately)
+  function addLeg(x) {
+    var pivot = new THREE.Group();
+    pivot.position.set(x, -0.55, 0);
+    var leg = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.24, 0.7, 10), blueMat);
+    leg.position.set(0, -0.35, 0);
+    pivot.add(leg);
+    var foot = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 8), blueMat);
+    foot.scale.set(1.1, 0.55, 1.4);
+    foot.position.set(0, -0.8, 0.08);
+    pivot.add(foot);
+    bodyGroup.add(pivot);
+    return pivot;
+  }
+  var legL = addLeg(-0.42);
+  var legR = addLeg(0.42);
+
+  var walkPhase = 0;
+  var dustTimer = 0;
 
   var shadow = new THREE.Mesh(
     new THREE.CircleGeometry(0.95, 20),
@@ -344,7 +441,26 @@ function startGame() {
         vx: Math.cos(a) * (1.5 + Math.random() * 2.5),
         vy: up,
         vz: Math.sin(a) * (1.5 + Math.random() * 2.5),
-        life: 0.7
+        life: 0.7, maxLife: 0.7, baseScale: 1
+      };
+      scene.add(p);
+      particles.push(p);
+    }
+  }
+
+  // Dust puffs at the feet while walking
+  function dust(x, y, z) {
+    for (var i = 0; i < 3; i++) {
+      var p = new THREE.Mesh(particleGeo, new THREE.MeshBasicMaterial({
+        color: 0xe8e2d5, transparent: true, opacity: 0.7
+      }));
+      p.position.set(x + (Math.random() - 0.5) * 0.8, y + Math.random() * 0.2,
+                    z + (Math.random() - 0.5) * 0.8);
+      p.userData = {
+        vx: (Math.random() - 0.5) * 1.2,
+        vy: 0.6 + Math.random() * 0.8,
+        vz: (Math.random() - 0.5) * 1.2,
+        life: 0.5, maxLife: 0.5, baseScale: 0.5
       };
       scene.add(p);
       particles.push(p);
@@ -413,7 +529,12 @@ function startGame() {
   function resetGame() {
     score = 0;
     timeLeft = TIME_LIMIT;
-    monster.position.set(0, 2.1, 6);
+    monster.position.set(0, MONSTER_GROUND, 6);
+    monster.rotation.y = 0;
+    walkPhase = 0;
+    legL.rotation.x = 0; legR.rotation.x = 0;
+    armL.rotation.x = 0; armR.rotation.x = 0;
+    bodyGroup.rotation.x = 0; bodyGroup.rotation.z = 0;
     spawnCrystals();
     updateHUD();
   }
@@ -474,7 +595,7 @@ function startGame() {
       p.position.z += p.userData.vz * dt;
       p.rotation.x += dt * 6;
       p.rotation.y += dt * 8;
-      var s = Math.max(0.01, p.userData.life / 0.7);
+      var s = Math.max(0.01, p.userData.life / p.userData.maxLife) * (p.userData.baseScale || 1);
       p.scale.setScalar(s);
     }
 
@@ -492,15 +613,43 @@ function startGame() {
       // Movement (camera looks from +Z, so up = -Z)
       var mx = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
       var mz = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
-      if (mx !== 0 || mz !== 0) {
+      var moving = (mx !== 0 || mz !== 0);
+      if (moving) {
         var len = Math.sqrt(mx * mx + mz * mz);
         mx /= len; mz /= len;
         monster.position.x += mx * moveSpeed * dt;
         monster.position.z += mz * moveSpeed * dt;
-        // Bob while walking
-        monster.position.y = 2.1 + Math.abs(Math.sin(t * 10)) * 0.18;
+        // Face the movement direction — never slide backwards
+        var targetAngle = Math.atan2(mx, mz);
+        var dAng = targetAngle - monster.rotation.y;
+        while (dAng > Math.PI) dAng -= Math.PI * 2;
+        while (dAng < -Math.PI) dAng += Math.PI * 2;
+        monster.rotation.y += dAng * Math.min(1, dt * 10);
+        // Walk cycle: legs swing alternately, arms opposite, body bobs + leans
+        walkPhase += dt * 11;
+        var sw = Math.sin(walkPhase);
+        legL.rotation.x = sw * 0.65;
+        legR.rotation.x = -sw * 0.65;
+        armL.rotation.x = -sw * 0.5;
+        armR.rotation.x = sw * 0.5;
+        bodyGroup.position.y = 1.55 + Math.abs(Math.cos(walkPhase)) * 0.12;
+        bodyGroup.rotation.x = 0.10;
+        bodyGroup.rotation.z = sw * 0.07;
+        bodyGroup.scale.y = 1;
+        // Dust puffs at the feet
+        dustTimer -= dt;
+        if (dustTimer <= 0) {
+          dustTimer = 0.28;
+          dust(monster.position.x, 0.95, monster.position.z);
+        }
       } else {
-        monster.position.y = 2.1 + Math.sin(t * 2.5) * 0.06;
+        // Idle: ease limbs back to neutral, slow breathing only
+        legL.rotation.x *= 0.85; legR.rotation.x *= 0.85;
+        armL.rotation.x *= 0.85; armR.rotation.x *= 0.85;
+        bodyGroup.rotation.x *= 0.85;
+        bodyGroup.rotation.z *= 0.85;
+        bodyGroup.position.y = 1.55 + Math.sin(t * 2.5) * 0.05;
+        bodyGroup.scale.y = 1 + Math.sin(t * 2.5) * 0.02;
       }
 
       // Stay on the island
@@ -539,12 +688,19 @@ function startGame() {
         }
       });
     } else {
-      monster.position.y = 2.1 + Math.sin(t * 2.5) * 0.06;
+      // Idle breathing on menu / end screens
+      legL.rotation.x *= 0.9; legR.rotation.x *= 0.9;
+      armL.rotation.x *= 0.9; armR.rotation.x *= 0.9;
+      bodyGroup.rotation.x *= 0.9;
+      bodyGroup.rotation.z *= 0.9;
+      bodyGroup.position.y = 1.55 + Math.sin(t * 2.5) * 0.05;
+      bodyGroup.scale.y = 1 + Math.sin(t * 2.5) * 0.02;
     }
 
-    // Shadow follows the monster
+    // Shadow follows the monster (shrinks slightly as the body bobs up)
     shadow.position.x = monster.position.x;
     shadow.position.z = monster.position.z;
+    shadow.scale.setScalar(Math.max(0.85, 1 - (bodyGroup.position.y - 1.55) * 0.8));
 
     // Camera follows from behind-above
     camTarget.set(monster.position.x, 9.5, monster.position.z + 13.5);
