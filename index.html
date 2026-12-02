@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Cute Monster Blue — Crystal Island</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #7ec8f7;
+    font-family: "Trebuchet MS", "Segoe UI", Verdana, sans-serif; touch-action: none; }
+  #game-canvas { display: block; width: 100%; height: 100%; }
+
+  #hud { position: fixed; top: 0; left: 0; right: 0; display: flex; justify-content: space-between;
+    padding: 10px 14px; pointer-events: none; z-index: 5; }
+  .pill { background: rgba(255,255,255,.92); color: #22405e; font-weight: bold; font-size: 18px;
+    padding: 8px 16px; border-radius: 999px; box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+  .pill.warn { color: #d21f3c; animation: pulse .5s infinite alternate; }
+  @keyframes pulse { from { transform: scale(1); } to { transform: scale(1.08); } }
+
+  #flash { position: fixed; inset: 0; pointer-events: none; z-index: 4; opacity: 0;
+    background: radial-gradient(circle, rgba(255,255,255,.55) 0%, rgba(255,255,255,0) 70%); }
+  #flash.go { animation: flashA .35s ease-out; }
+  @keyframes flashA { 0% { opacity: 1; } 100% { opacity: 0; } }
+
+  #plus1 { position: fixed; left: 50%; top: 22%; transform: translate(-50%,0); z-index: 6;
+    font-size: 44px; font-weight: bold; color: #fff; text-shadow: 0 2px 10px rgba(0,0,0,.45);
+    opacity: 0; pointer-events: none; }
+  #plus1.go { animation: pop .7s ease-out; }
+  @keyframes pop { 0% { opacity: 1; transform: translate(-50%,0) scale(.6); }
+    100% { opacity: 0; transform: translate(-50%,-60px) scale(1.3); } }
+
+  .overlay { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; text-align: center; padding: 20px;
+    background: rgba(20, 45, 80, .55); backdrop-filter: blur(3px); color: #fff; }
+  .overlay h1 { font-size: clamp(28px, 6vw, 46px); margin-bottom: 10px;
+    text-shadow: 0 3px 12px rgba(0,0,0,.5); }
+  .overlay p { font-size: clamp(15px, 3.4vw, 19px); line-height: 1.55; max-width: 520px;
+    margin-bottom: 8px; text-shadow: 0 2px 6px rgba(0,0,0,.5); }
+  .overlay .sub { font-size: 13px; opacity: .85; margin-top: 10px; }
+  .bigbtn { margin-top: 18px; font-size: 22px; font-weight: bold; color: #123a5c;
+    background: linear-gradient(#ffe45e, #ffb52e); border: none; border-radius: 999px;
+    padding: 14px 44px; cursor: pointer; box-shadow: 0 4px 0 #c77f0a, 0 8px 18px rgba(0,0,0,.35); }
+  .bigbtn:active { transform: translateY(3px); box-shadow: 0 1px 0 #c77f0a; }
+  .hidden { display: none !important; }
+
+  #dpad { position: fixed; left: 14px; bottom: 16px; z-index: 7; width: 148px; height: 148px;
+    display: none; }
+  #dpad.on { display: block; }
+  .dbtn { position: absolute; width: 52px; height: 52px; border-radius: 50%;
+    background: rgba(255,255,255,.85); border: 2px solid rgba(255,255,255,.9);
+    color: #22405e; font-size: 24px; font-weight: bold; line-height: 48px; text-align: center;
+    box-shadow: 0 3px 10px rgba(0,0,0,.3); user-select: none; }
+  .dbtn:active, .dbtn.held { background: #ffe45e; }
+  #btn-up { left: 48px; top: 0; }
+  #btn-down { left: 48px; top: 96px; }
+  #btn-left { left: 0; top: 48px; }
+  #btn-right { left: 96px; top: 48px; }
+
+  #hint { position: fixed; right: 14px; bottom: 16px; z-index: 7; color: #fff;
+    background: rgba(20,45,80,.5); padding: 8px 12px; border-radius: 12px; font-size: 13px;
+    line-height: 1.5; text-shadow: 0 1px 4px rgba(0,0,0,.4); }
+  @media (max-width: 640px) { #hint { display: none; } }
+</style>
+</head>
+<body>
+<canvas id="game-canvas"></canvas>
+
+<div id="hud">
+  <div class="pill" id="score-pill">💎 Crystals: 0 / 8</div>
+  <div class="pill" id="time-pill">⏱ 60</div>
+</div>
+
+<div id="flash"></div>
+<div id="plus1">+1 💎</div>
+
+<div id="dpad">
+  <div class="dbtn" id="btn-up">▲</div>
+  <div class="dbtn" id="btn-down">▼</div>
+  <div class="dbtn" id="btn-left">◀</div>
+  <div class="dbtn" id="btn-right">▶</div>
+</div>
+
+<div id="hint">Move: WASD / Arrow keys<br>Collect all 8 crystals!</div>
+
+<div class="overlay" id="start-screen">
+  <h1>💙 Cute Monster Blue<br>Crystal Island</h1>
+  <p>Help the little blue monster collect all <b>8 glowing crystals</b> on the
+     floating island before the time runs out!</p>
+  <p>🖥️ Move with <b>WASD</b> or <b>arrow keys</b><br>📱 On your phone, use the on-screen buttons</p>
+  <button class="bigbtn" id="start-btn">▶ &nbsp;PLAY</button>
+  <p class="sub">Made with Three.js • Character made with Meshy AI<br>Meshy Z-Axis Awards 2026 — Gaming track</p>
+</div>
+
+<div class="overlay hidden" id="end-screen">
+  <h1 id="end-title">🎉 You Win!</h1>
+  <p id="end-text"></p>
+  <button class="bigbtn" id="restart-btn">↻ &nbsp;PLAY AGAIN</button>
+  <p class="sub">Cute Monster Blue — Crystal Island • Z-Axis Awards 2026</p>
+</div>
+
+<script>
+(function loadThree(srcs, done) {
+  var s = document.createElement('script');
+  s.src = srcs[0];
+  s.onload = function () { done(true); };
+  s.onerror = function () {
+    if (srcs.length > 1) { loadThree(srcs.slice(1), done); }
+    else { done(false); }
+  };
+  document.head.appendChild(s);
+})([
+  'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.149.0/three.min.js',
+  'https://unpkg.com/three@0.149.0/build/three.min.js'
+], function (ok) {
+  if (!ok || typeof THREE === 'undefined') {
+    document.getElementById('start-screen').innerHTML =
+      '<h1>Could not load 3D 😢</h1><p>Please check your internet connection and reload the page.</p>';
+    return;
+  }
+  startGame();
+});
+
+function startGame() {
+  // ---------- Renderer / scene / camera ----------
+  var canvas = document.getElementById('game-canvas');
+  var renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true });
+  } catch (e) {
+    document.getElementById('start-screen').innerHTML =
+      '<h1>WebGL is not available 😢</h1><p>Please open this game in a modern browser (Chrome / Safari).</p>';
+    return;
+  }
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+
+  var scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x8ecfee);
+  scene.fog = new THREE.Fog(0x8ecfee, 40, 90);
+
+  var camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 200);
+  camera.position.set(0, 10, 15);
+
+  scene.add(new THREE.HemisphereLight(0xcfe8ff, 0x3d7a3d, 0.95));
+  var sun = new THREE.DirectionalLight(0xfff2cc, 0.9);
+  sun.position.set(12, 20, 8);
+  scene.add(sun);
+
+  // ---------- Floating island ----------
+  var ISLAND_R = 14;
+  var island = new THREE.Group();
+  scene.add(island);
+
+  var grass = new THREE.Mesh(
+    new THREE.CylinderGeometry(ISLAND_R, ISLAND_R - 0.6, 2.2, 28),
+    new THREE.MeshLambertMaterial({ color: 0x58b368 })
+  );
+  grass.position.y = -0.4;
+  island.add(grass);
+
+  var rim = new THREE.Mesh(
+    new THREE.TorusGeometry(ISLAND_R - 0.4, 0.35, 8, 40),
+    new THREE.MeshLambertMaterial({ color: 0x3f9e57 })
+  );
+  rim.rotation.x = Math.PI / 2;
+  rim.position.y = 0.7;
+  island.add(rim);
+
+  var rock = new THREE.Mesh(
+    new THREE.ConeGeometry(ISLAND_R - 1.2, 11, 28),
+    new THREE.MeshLambertMaterial({ color: 0x8a6b4f })
+  );
+  rock.rotation.x = Math.PI;
+  rock.position.y = -6.6;
+  island.add(rock);
+
+  var rockTip = new THREE.Mesh(
+    new THREE.ConeGeometry(2.2, 4, 10),
+    new THREE.MeshLambertMaterial({ color: 0x6e543d })
+  );
+  rockTip.rotation.x = Math.PI;
+  rockTip.position.y = -13.5;
+  island.add(rockTip);
+
+  // Trees (trunk + stacked cones) + collision circles
+  var obstacles = [];
+  function addTree(x, z, s) {
+    var g = new THREE.Group();
+    var trunk = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.35 * s, 0.5 * s, 1.6 * s, 8),
+      new THREE.MeshLambertMaterial({ color: 0x7a5230 })
+    );
+    trunk.position.y = 0.8 * s;
+    g.add(trunk);
+    var c1 = new THREE.Mesh(
+      new THREE.ConeGeometry(1.7 * s, 2.6 * s, 8),
+      new THREE.MeshLambertMaterial({ color: 0x2f8f4e })
+    );
+    c1.position.y = 2.6 * s;
+    g.add(c1);
+    var c2 = new THREE.Mesh(
+      new THREE.ConeGeometry(1.2 * s, 2.0 * s, 8),
+      new THREE.MeshLambertMaterial({ color: 0x37a35a })
+    );
+    c2.position.y = 4.0 * s;
+    g.add(c2);
+    g.position.set(x, 0.7, z);
+    island.add(g);
+    obstacles.push({ x: x, z: z, r: 1.0 * s });
+  }
+  addTree(-8, -6, 1.1); addTree(7.5, -7.5, 0.9); addTree(-9.5, 5.5, 1.0);
+  addTree(9, 6.5, 1.2); addTree(0.5, -10, 0.85); addTree(-3, 9.5, 0.95);
+
+  // Rocks
+  var rockGeo = new THREE.DodecahedronGeometry(0.9, 0);
+  var rockMat = new THREE.MeshLambertMaterial({ color: 0x9aa3ab });
+  [[-5, -2.5, 1.1], [4, 2.5, 0.8], [10.5, -1.5, 1.0], [-11, 0.5, 0.9]].forEach(function (p) {
+    var r = new THREE.Mesh(rockGeo, rockMat);
+    r.position.set(p[0], 1.1, p[1]);
+    r.scale.setScalar(p[2]);
+    r.rotation.set(Math.random(), Math.random() * 3, 0);
+    island.add(r);
+    obstacles.push({ x: p[0], z: p[1], r: 1.0 * p[2] });
+  });
+
+  // Flowers
+  var flowerColors = [0xff6b9d, 0xffd23f, 0xffffff, 0xff9f43, 0xc58bff];
+  for (var f = 0; f < 14; f++) {
+    var a = Math.random() * Math.PI * 2, rr = 3 + Math.random() * 9.5;
+    var fx = Math.cos(a) * rr, fz = Math.sin(a) * rr;
+    var stem = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.05, 0.05, 0.7, 5),
+      new THREE.MeshLambertMaterial({ color: 0x2f8f4e })
+    );
+    stem.position.set(fx, 1.0, fz);
+    island.add(stem);
+    var head = new THREE.Mesh(
+      new THREE.SphereGeometry(0.28, 8, 6),
+      new THREE.MeshLambertMaterial({ color: flowerColors[f % flowerColors.length] })
+    );
+    head.position.set(fx, 1.45, fz);
+    island.add(head);
+  }
+
+  // Distant mini islands + clouds
+  var farIslands = [];
+  [[-26, -14, 5], [24, -20, 6.5], [30, 10, 4.5], [-24, 16, 5.5]].forEach(function (p) {
+    var g = new THREE.Group();
+    var top = new THREE.Mesh(
+      new THREE.CylinderGeometry(p[2], p[2] - 0.4, 1.4, 12),
+      new THREE.MeshLambertMaterial({ color: 0x58b368 })
+    );
+    g.add(top);
+    var bot = new THREE.Mesh(
+      new THREE.ConeGeometry(p[2] - 0.6, 5, 12),
+      new THREE.MeshLambertMaterial({ color: 0x8a6b4f })
+    );
+    bot.rotation.x = Math.PI;
+    bot.position.y = -3;
+    g.add(bot);
+    var tree = new THREE.Mesh(
+      new THREE.ConeGeometry(1.4, 2.6, 8),
+      new THREE.MeshLambertMaterial({ color: 0x2f8f4e })
+    );
+    tree.position.y = 1.8;
+    g.add(tree);
+    g.position.set(p[0], -4 - Math.random() * 3, p[1]);
+    scene.add(g);
+    farIslands.push({ g: g, baseY: g.position.y, phase: Math.random() * 6 });
+  });
+
+  var clouds = [];
+  var cloudMat = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.92 });
+  for (var c = 0; c < 7; c++) {
+    var cg = new THREE.Group();
+    for (var b = 0; b < 3; b++) {
+      var s = new THREE.Mesh(new THREE.SphereGeometry(1.6 + Math.random(), 10, 8), cloudMat);
+      s.position.set(b * 2.0 - 2, Math.random() * 0.6, Math.random() * 0.8);
+      s.scale.y = 0.55;
+      cg.add(s);
+    }
+    cg.position.set(-30 + Math.random() * 60, 10 + Math.random() * 8, -28 + Math.random() * 40);
+    scene.add(cg);
+    clouds.push({ g: cg, speed: 0.3 + Math.random() * 0.4 });
+  }
+
+  // ---------- Monster (sprite from the blue monster image) ----------
+  var monster = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: new THREE.TextureLoader().load('monster.png'), transparent: true
+  }));
+  monster.scale.set(2.6, 2.8, 1);
+  monster.position.set(0, 2.1, 6);
+  scene.add(monster);
+
+  var shadow = new THREE.Mesh(
+    new THREE.CircleGeometry(0.95, 20),
+    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.22 })
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.75;
+  scene.add(shadow);
+
+  // ---------- Crystals ----------
+  var CRYSTAL_SPOTS = [
+    [-11, -9], [-6, -10.5], [2, -11], [9, -9.5], [11.5, -3],
+    [11, 4], [6, 10.5], [-1, 11.5], [-8, 9], [-11.5, 2], [0, -5.5], [5, -2]
+  ];
+  var CRYSTAL_COLORS = [0x00e5ff, 0xff5da2, 0xffd23f, 0xb388ff, 0x7dffce, 0xff9f43];
+  var crystals = [];
+  var crystalGroup = new THREE.Group();
+  scene.add(crystalGroup);
+
+  function spawnCrystals() {
+    while (crystalGroup.children.length) crystalGroup.remove(crystalGroup.children[0]);
+    crystals = [];
+    var spots = CRYSTAL_SPOTS.slice();
+    for (var i = 0; i < 8; i++) {
+      var idx = Math.floor(Math.random() * spots.length);
+      var p = spots.splice(idx, 1)[0];
+      var col = CRYSTAL_COLORS[i % CRYSTAL_COLORS.length];
+      var m = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.85, 0),
+        new THREE.MeshStandardMaterial({
+          color: col, emissive: col, emissiveIntensity: 0.85,
+          metalness: 0.2, roughness: 0.15
+        })
+      );
+      m.position.set(p[0], 2.0, p[1]);
+      m.userData = { baseY: 2.0, phase: Math.random() * 6, taken: false };
+      crystalGroup.add(m);
+      crystals.push(m);
+    }
+  }
+
+  // ---------- Particles (pickup burst) ----------
+  var particles = [];
+  var particleGeo = new THREE.TetrahedronGeometry(0.22, 0);
+  function burst(x, y, z, color) {
+    for (var i = 0; i < 14; i++) {
+      var p = new THREE.Mesh(particleGeo, new THREE.MeshBasicMaterial({ color: color }));
+      p.position.set(x, y, z);
+      var a = Math.random() * Math.PI * 2, up = 2 + Math.random() * 3.5;
+      p.userData = {
+        vx: Math.cos(a) * (1.5 + Math.random() * 2.5),
+        vy: up,
+        vz: Math.sin(a) * (1.5 + Math.random() * 2.5),
+        life: 0.7
+      };
+      scene.add(p);
+      particles.push(p);
+    }
+  }
+
+  // ---------- Input ----------
+  var keys = { up: false, down: false, left: false, right: false };
+  var KEYMAP = {
+    ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down',
+    ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right'
+  };
+  window.addEventListener('keydown', function (e) {
+    var k = KEYMAP[e.code];
+    if (k) { keys[k] = true; e.preventDefault(); }
+  });
+  window.addEventListener('keyup', function (e) {
+    var k = KEYMAP[e.code];
+    if (k) { keys[k] = false; e.preventDefault(); }
+  });
+
+  function bindPad(id, key) {
+    var el = document.getElementById(id);
+    function on(e) { keys[key] = true; el.classList.add('held'); e.preventDefault(); }
+    function off(e) { keys[key] = false; el.classList.remove('held'); e.preventDefault(); }
+    el.addEventListener('touchstart', on, { passive: false });
+    el.addEventListener('touchend', off, { passive: false });
+    el.addEventListener('touchcancel', off, { passive: false });
+    el.addEventListener('mousedown', on);
+    el.addEventListener('mouseup', off);
+    el.addEventListener('mouseleave', off);
+  }
+  bindPad('btn-up', 'up'); bindPad('btn-down', 'down');
+  bindPad('btn-left', 'left'); bindPad('btn-right', 'right');
+  if ('ontouchstart' in window) document.getElementById('dpad').classList.add('on');
+
+  // ---------- HUD / overlays ----------
+  var scorePill = document.getElementById('score-pill');
+  var timePill = document.getElementById('time-pill');
+  var flashEl = document.getElementById('flash');
+  var plus1El = document.getElementById('plus1');
+  var startScreen = document.getElementById('start-screen');
+  var endScreen = document.getElementById('end-screen');
+
+  var TOTAL = 8, TIME_LIMIT = 60;
+  var state = 'menu'; // menu | playing | won | lost
+  var score = 0, timeLeft = TIME_LIMIT;
+  var moveSpeed = 7;
+
+  function updateHUD() {
+    scorePill.textContent = '💎 Crystals: ' + score + ' / ' + TOTAL;
+    timePill.textContent = '⏱ ' + Math.ceil(timeLeft);
+    timePill.classList.toggle('warn', timeLeft <= 10 && state === 'playing');
+  }
+  function flash() {
+    flashEl.classList.remove('go');
+    void flashEl.offsetWidth;
+    flashEl.classList.add('go');
+  }
+  function popPlus() {
+    plus1El.classList.remove('go');
+    void plus1El.offsetWidth;
+    plus1El.classList.add('go');
+  }
+
+  function resetGame() {
+    score = 0;
+    timeLeft = TIME_LIMIT;
+    monster.position.set(0, 2.1, 6);
+    spawnCrystals();
+    updateHUD();
+  }
+  function startPlaying() {
+    resetGame();
+    state = 'playing';
+    startScreen.classList.add('hidden');
+    endScreen.classList.add('hidden');
+  }
+  function endGame(won) {
+    state = won ? 'won' : 'lost';
+    document.getElementById('end-title').textContent =
+      won ? '🎉 You Win!' : "⏰ Time's Up!";
+    document.getElementById('end-text').innerHTML = won
+      ? 'Cute Monster Blue collected all <b>' + TOTAL + ' crystals</b> with <b>' +
+        Math.ceil(timeLeft) + ' seconds</b> to spare!<br>Thanks for playing 💙'
+      : 'The monster found <b>' + score + ' / ' + TOTAL + '</b> crystals.<br>Try again — you can do it! 💪';
+    endScreen.classList.remove('hidden');
+  }
+  document.getElementById('start-btn').addEventListener('click', startPlaying);
+  document.getElementById('restart-btn').addEventListener('click', startPlaying);
+
+  // ---------- Game loop ----------
+  var clock = new THREE.Clock();
+  var camTarget = new THREE.Vector3(0, 10, 19);
+
+  function animate() {
+    requestAnimationFrame(animate);
+    var dt = Math.min(clock.getDelta(), 0.05);
+    var t = clock.elapsedTime;
+
+    // Idle motion: crystals spin + bob, clouds drift, far islands bob
+    crystals.forEach(function (c) {
+      if (c.userData.taken) return;
+      c.rotation.y += dt * 1.6;
+      c.position.y = c.userData.baseY + Math.sin(t * 2 + c.userData.phase) * 0.25;
+    });
+    clouds.forEach(function (c) {
+      c.g.position.x += c.speed * dt;
+      if (c.g.position.x > 38) c.g.position.x = -38;
+    });
+    farIslands.forEach(function (f) {
+      f.g.position.y = f.baseY + Math.sin(t * 0.5 + f.phase) * 0.5;
+    });
+
+    // Particles
+    for (var i = particles.length - 1; i >= 0; i--) {
+      var p = particles[i];
+      p.userData.life -= dt;
+      if (p.userData.life <= 0) {
+        scene.remove(p);
+        particles.splice(i, 1);
+        continue;
+      }
+      p.userData.vy -= 9 * dt;
+      p.position.x += p.userData.vx * dt;
+      p.position.y += p.userData.vy * dt;
+      p.position.z += p.userData.vz * dt;
+      p.rotation.x += dt * 6;
+      p.rotation.y += dt * 8;
+      var s = Math.max(0.01, p.userData.life / 0.7);
+      p.scale.setScalar(s);
+    }
+
+    if (state === 'playing') {
+      // Timer
+      timeLeft -= dt;
+      if (timeLeft <= 0) {
+        timeLeft = 0;
+        updateHUD();
+        endGame(false);
+      } else {
+        updateHUD();
+      }
+
+      // Movement (camera looks from +Z, so up = -Z)
+      var mx = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+      var mz = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
+      if (mx !== 0 || mz !== 0) {
+        var len = Math.sqrt(mx * mx + mz * mz);
+        mx /= len; mz /= len;
+        monster.position.x += mx * moveSpeed * dt;
+        monster.position.z += mz * moveSpeed * dt;
+        // Bob while walking
+        monster.position.y = 2.1 + Math.abs(Math.sin(t * 10)) * 0.18;
+      } else {
+        monster.position.y = 2.1 + Math.sin(t * 2.5) * 0.06;
+      }
+
+      // Stay on the island
+      var d = Math.sqrt(monster.position.x * monster.position.x +
+                        monster.position.z * monster.position.z);
+      var maxR = ISLAND_R - 1.6;
+      if (d > maxR) {
+        monster.position.x *= maxR / d;
+        monster.position.z *= maxR / d;
+      }
+      // Push out of trees / rocks
+      obstacles.forEach(function (o) {
+        var dx = monster.position.x - o.x, dz = monster.position.z - o.z;
+        var dd = Math.sqrt(dx * dx + dz * dz);
+        var minD = o.r + 0.9;
+        if (dd < minD && dd > 0.001) {
+          monster.position.x = o.x + dx / dd * minD;
+          monster.position.z = o.z + dz / dd * minD;
+        }
+      });
+
+      // Crystal pickup
+      crystals.forEach(function (c) {
+        if (c.userData.taken) return;
+        var dx = monster.position.x - c.position.x;
+        var dz = monster.position.z - c.position.z;
+        if (dx * dx + dz * dz < 1.6 * 1.6) {
+          c.userData.taken = true;
+          c.visible = false;
+          burst(c.position.x, c.position.y, c.position.z, c.material.color.getHex());
+          score++;
+          flash();
+          popPlus();
+          updateHUD();
+          if (score >= TOTAL) endGame(true);
+        }
+      });
+    } else {
+      monster.position.y = 2.1 + Math.sin(t * 2.5) * 0.06;
+    }
+
+    // Shadow follows the monster
+    shadow.position.x = monster.position.x;
+    shadow.position.z = monster.position.z;
+
+    // Camera follows from behind-above
+    camTarget.set(monster.position.x, 9.5, monster.position.z + 13.5);
+    camera.position.lerp(camTarget, 1 - Math.pow(0.001, dt));
+    camera.lookAt(monster.position.x, 1.2, monster.position.z);
+
+    renderer.render(scene, camera);
+  }
+
+  window.addEventListener('resize', function () {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  resetGame();
+  updateHUD();
+  animate();
+}
+</script>
+</body>
+</html>
